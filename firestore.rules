@@ -1,0 +1,790 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Core Identity & Validation Primitives
+    // -----------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 160;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(emailId) {
+      return emailId is string
+        && emailId.size() >= 5
+        && emailId.size() <= 160
+        && emailId == emailId.lower()
+        && emailId.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    function isValidRole(role) {
+      return role in ['owner', 'reception', 'lab', 'accounts', 'doctor'];
+    }
+
+    function isValidTheme(theme) {
+      return theme in ['medical-teal', 'clean-white-green', 'royal-blue', 'warm-sand-emerald', 'midnight-gold'];
+    }
+
+    function hasStaffDoc() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/staffAccess/$(userEmail()));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staffAccess/$(userEmail())).data;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedUser() && userEmail() == 'saykat.rayhan2@gmail.com';
+    }
+
+    function isOwner() {
+      return isBootstrappedOwner()
+        || (hasStaffDoc() && staffData().active == true && staffData().role == 'owner');
+    }
+
+    function activeRole() {
+      return isBootstrappedOwner() ? 'owner' : staffData().role;
+    }
+
+    function isActiveStaff() {
+      return isBootstrappedOwner() || (hasStaffDoc() && staffData().active == true && isValidRole(staffData().role));
+    }
+
+    function hasAnyRole(allowedRoles) {
+      return isActiveStaff() && activeRole() in allowedRoles;
+    }
+
+    // -----------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -----------------------------------------------------------------------
+    function isValidStaffAccess(data, staffEmail) {
+      return data.keys().hasAll(['email', 'name', 'role', 'active', 'assignedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'name', 'role', 'active', 'uid', 'preferredTheme', 'assignedBy', 'createdAt', 'updatedAt'])
+        && data.email is string
+        && data.email == staffEmail
+        && data.email.size() >= 5
+        && data.email.size() <= 160
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && isValidRole(data.role)
+        && data.active is bool
+        && data.assignedBy is string
+        && data.assignedBy.size() >= 5
+        && data.assignedBy.size() <= 160
+        && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
+        && (!('preferredTheme' in data) || isValidTheme(data.preferredTheme));
+    }
+
+    function isValidCenterSettings(data) {
+      return data.keys().hasAll(['centerName', 'address', 'helplinePhone', 'lowStockThreshold', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['centerName', 'address', 'helplinePhone', 'lowStockThreshold', 'updatedBy', 'updatedAt'])
+        && data.centerName is string && data.centerName.size() >= 1 && data.centerName.size() <= 120
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 240
+        && data.helplinePhone is string && data.helplinePhone.size() <= 30
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000
+        && data.updatedBy is string && data.updatedBy.size() >= 5 && data.updatedBy.size() <= 160;
+    }
+
+    function isValidAuditAction(action) {
+      return action in [
+        'login',
+        'role_assign',
+        'role_toggle',
+        'settings_update',
+        'patient_edit',
+        'bill_create',
+        'bill_cancel',
+        'bill_return',
+        'due_collect',
+        'fee_change',
+        'soft_delete',
+        'report_unlock',
+        'visit_type_override',
+        'advance_payment',
+        'kit_stock_in',
+        'kit_stock_out',
+        'kit_test_deduct',
+        'report_status',
+        'message_send'
+      ];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'actorUid', 'actorEmail', 'actorRole', 'targetId', 'details', 'clientTimestampIso', 'createdAt'])
+        && data.keys().hasOnly(['action', 'actorUid', 'actorEmail', 'actorRole', 'targetId', 'details', 'clientTimestampIso', 'createdAt'])
+        && isValidAuditAction(data.action)
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 160
+        && isValidRole(data.actorRole)
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 160
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
+        && data.clientTimestampIso is string && data.clientTimestampIso.size() >= 10 && data.clientTimestampIso.size() <= 64;
+    }
+
+    function isValidDoctor(data) {
+      return data.keys().hasAll(['name', 'bmdcNumber', 'speciality', 'fee', 'chamberRoom', 'weeklySchedule', 'holidays', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'bmdcNumber', 'speciality', 'fee', 'newPatientFee', 'oldPatientFee', 'chamberTime', 'chamberRoom', 'weeklySchedule', 'holidays', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.bmdcNumber is string && data.bmdcNumber.size() >= 1 && data.bmdcNumber.size() <= 40
+        && data.speciality is string && data.speciality.size() >= 1 && data.speciality.size() <= 120
+        && data.fee is number && data.fee >= 0 && data.fee <= 100000
+        && (!('newPatientFee' in data) || (data.newPatientFee is number && data.newPatientFee >= 0 && data.newPatientFee <= 100000))
+        && (!('oldPatientFee' in data) || (data.oldPatientFee is number && data.oldPatientFee >= 0 && data.oldPatientFee <= 100000))
+        && (!('chamberTime' in data) || (data.chamberTime is string && data.chamberTime.size() <= 80))
+        && data.chamberRoom is string && data.chamberRoom.size() >= 1 && data.chamberRoom.size() <= 40
+        && data.weeklySchedule is map
+        && data.weeklySchedule.keys().hasAll(['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])
+        && data.weeklySchedule.keys().hasOnly(['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'])
+        && data.weeklySchedule.sat is bool
+        && data.weeklySchedule.sun is bool
+        && data.weeklySchedule.mon is bool
+        && data.weeklySchedule.tue is bool
+        && data.weeklySchedule.wed is bool
+        && data.weeklySchedule.thu is bool
+        && data.weeklySchedule.fri is bool
+        && data.holidays is list && data.holidays.size() <= 60
+        && (data.holidays.size() == 0 || (data.holidays[0] is string && data.holidays[0].size() <= 16))
+        && data.isDeleted is bool;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['nextSequence', 'prefix', 'updatedAt'])
+        && data.keys().hasOnly(['nextSequence', 'prefix', 'updatedAt'])
+        && data.nextSequence is number && data.nextSequence >= 1 && data.nextSequence <= 100000000
+        && data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 24;
+    }
+
+    function isValidPatient(data) {
+      return data.keys().hasAll(['patientCode', 'name', 'phone', 'age', 'gender', 'address', 'symptoms', 'notes', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['patientCode', 'name', 'phone', 'age', 'gender', 'address', 'symptoms', 'notes', 'totalDuePaisa', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && data.patientCode is string && data.patientCode.size() >= 5 && data.patientCode.size() <= 32 && data.patientCode.matches('^SDC-[0-9]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() == 11 && data.phone.matches('^01[3-9][0-9]{8}$')
+        && data.age is number && data.age >= 0 && data.age <= 150
+        && data.gender in ['male', 'female', 'other']
+        && data.address is string && data.address.size() <= 240
+        && data.symptoms is string && data.symptoms.size() <= 400
+        && data.notes is string && data.notes.size() <= 400
+        && (!('totalDuePaisa' in data) || (data.totalDuePaisa is number && data.totalDuePaisa >= 0 && data.totalDuePaisa <= 1000000000))
+        && data.isDeleted is bool
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['patientId', 'patientCode', 'patientName', 'patientPhone', 'doctorId', 'doctorName', 'chamberRoom', 'consultationFee', 'appointmentDate', 'serialNumber', 'checkedIn', 'status', 'isDeleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['patientId', 'patientCode', 'patientName', 'patientPhone', 'doctorId', 'doctorName', 'doctorSpeciality', 'chamberRoom', 'chamberTime', 'consultationFee', 'patientVisitType', 'detectedVisitType', 'appointmentDate', 'serialNumber', 'checkedIn', 'status', 'calledAtIso', 'createdAtIso', 'isDeleted', 'createdAt', 'updatedAt'])
+        && isValidId(data.patientId)
+        && data.patientCode is string && data.patientCode.size() >= 5 && data.patientCode.size() <= 32
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 120
+        && data.patientPhone is string && data.patientPhone.size() == 11 && data.patientPhone.matches('^01[3-9][0-9]{8}$')
+        && isValidId(data.doctorId)
+        && data.doctorName is string && data.doctorName.size() >= 1 && data.doctorName.size() <= 120
+        && (!('doctorSpeciality' in data) || (data.doctorSpeciality is string && data.doctorSpeciality.size() <= 120))
+        && data.chamberRoom is string && data.chamberRoom.size() >= 1 && data.chamberRoom.size() <= 40
+        && (!('chamberTime' in data) || (data.chamberTime is string && data.chamberTime.size() <= 80))
+        && data.consultationFee is number && data.consultationFee >= 0 && data.consultationFee <= 100000
+        && (!('patientVisitType' in data) || data.patientVisitType in ['new', 'old'])
+        && (!('detectedVisitType' in data) || data.detectedVisitType in ['new', 'old'])
+        && data.appointmentDate is string && data.appointmentDate.size() == 10 && data.appointmentDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.serialNumber is number && data.serialNumber >= 1 && data.serialNumber <= 100000
+        && data.checkedIn is bool
+        && data.status in ['booked', 'checked_in', 'called', 'skipped', 'done', 'cancelled']
+        && (!('calledAtIso' in data) || (data.calledAtIso is string && data.calledAtIso.size() <= 64))
+        && (!('createdAtIso' in data) || (data.createdAtIso is string && data.createdAtIso.size() <= 64))
+        && data.isDeleted is bool;
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll(['name', 'genericName', 'barcode', 'category', 'retailPricePaisa', 'wholesalePricePaisa', 'trackStock', 'defaultVatPercent', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'genericName', 'barcode', 'category', 'retailPricePaisa', 'wholesalePricePaisa', 'trackStock', 'defaultVatPercent', 'linkedKits', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.genericName is string && data.genericName.size() <= 120
+        && data.barcode is string && data.barcode.size() <= 64
+        && data.category in ['retail_product', 'wholesale_product', 'diagnostic_test']
+        && data.retailPricePaisa is int && data.retailPricePaisa >= 0 && data.retailPricePaisa <= 100000000
+        && data.wholesalePricePaisa is int && data.wholesalePricePaisa >= 0 && data.wholesalePricePaisa <= 100000000
+        && data.trackStock is bool
+        && data.defaultVatPercent is number && data.defaultVatPercent >= 0 && data.defaultVatPercent <= 100
+        && (!('linkedKits' in data) || (data.linkedKits is list && data.linkedKits.size() <= 20 && (data.linkedKits.size() == 0 || data.linkedKits[0] is map)))
+        && data.isDeleted is bool
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    function isValidStockBatch(data) {
+      return data.keys().hasAll(['itemId', 'batchNumber', 'expiryDate', 'qtyReceived', 'qtyRemaining', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['itemId', 'batchNumber', 'expiryDate', 'qtyReceived', 'qtyRemaining', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && isValidId(data.itemId)
+        && data.batchNumber is string && data.batchNumber.size() >= 1 && data.batchNumber.size() <= 48
+        && data.expiryDate is string && data.expiryDate.size() == 10 && data.expiryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.qtyReceived is int && data.qtyReceived >= 1 && data.qtyReceived <= 1000000
+        && data.qtyRemaining is int && data.qtyRemaining >= 0 && data.qtyRemaining <= 1000000
+        && data.isDeleted is bool
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'invoiceNumber', 'mode', 'patientId', 'patientCode', 'customerName', 'customerPhone',
+          'items', 'subtotalPaisa', 'lineDiscountTotalPaisa', 'invoiceDiscountPaisa', 'totalDiscountPaisa',
+          'vatPercent', 'vatPaisa', 'grandTotalPaisa', 'paidPaisa', 'duePaisa', 'changePaisa',
+          'totalAmount', 'paidAmount', 'dueAmount', 'paymentMethods', 'splitPayments',
+          'createdDate', 'createdAtIso', 'createdByEmail', 'createdByRole', 'status', 'notes', 'isDeleted',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'invoiceNumber', 'mode', 'patientId', 'patientCode', 'customerName', 'customerPhone',
+          'items', 'subtotalPaisa', 'lineDiscountTotalPaisa', 'invoiceDiscountPaisa', 'totalDiscountPaisa',
+          'vatPercent', 'vatPaisa', 'grandTotalPaisa', 'paidPaisa', 'duePaisa', 'changePaisa',
+          'totalAmount', 'paidAmount', 'dueAmount', 'paymentMethods', 'splitPayments',
+          'createdDate', 'visitDate', 'cashBookDate', 'isAdvancePayment', 'advanceCollectedByEmail',
+          'createdAtIso', 'createdByEmail', 'createdByRole', 'status', 'notes', 'isDeleted',
+          'createdAt', 'updatedAt'
+        ])
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 3 && data.invoiceNumber.size() <= 40
+        && data.mode in ['retail', 'wholesale', 'diagnostic']
+        && isValidId(data.patientId)
+        && data.patientCode is string && data.patientCode.size() >= 3 && data.patientCode.size() <= 32
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() <= 16
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 100 && data.items[0] is map
+        && data.subtotalPaisa is int && data.subtotalPaisa >= 0 && data.subtotalPaisa <= 10000000000
+        && data.lineDiscountTotalPaisa is int && data.lineDiscountTotalPaisa >= 0
+        && data.invoiceDiscountPaisa is int && data.invoiceDiscountPaisa >= 0
+        && data.totalDiscountPaisa is int && data.totalDiscountPaisa == data.lineDiscountTotalPaisa + data.invoiceDiscountPaisa
+        && data.totalDiscountPaisa <= data.subtotalPaisa
+        && data.vatPercent is number && data.vatPercent >= 0 && data.vatPercent <= 100
+        && data.vatPaisa is int && data.vatPaisa >= 0
+        && ((data.vatPercent == 0 && data.vatPaisa == 0) || (data.vatPercent > 0 && data.vatPaisa <= data.subtotalPaisa - data.totalDiscountPaisa))
+        && data.grandTotalPaisa is int && data.grandTotalPaisa == data.subtotalPaisa - data.totalDiscountPaisa + data.vatPaisa
+        && data.grandTotalPaisa >= 0
+        && data.paidPaisa is int && data.paidPaisa >= 0
+        && data.duePaisa is int && data.duePaisa >= 0
+        && data.changePaisa is int && data.changePaisa >= 0
+        && (
+          (data.paidPaisa >= data.grandTotalPaisa && data.duePaisa == 0 && data.changePaisa == data.paidPaisa - data.grandTotalPaisa)
+          || (data.paidPaisa < data.grandTotalPaisa && data.duePaisa == data.grandTotalPaisa - data.paidPaisa && data.changePaisa == 0)
+        )
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.dueAmount is number && data.dueAmount >= 0
+        && data.paymentMethods is list && data.paymentMethods.size() >= 1 && data.paymentMethods.size() <= 4 && data.paymentMethods[0] is string
+        && data.splitPayments is list && data.splitPayments.size() <= 8
+        && (data.splitPayments.size() == 0 || data.splitPayments[0] is map)
+        && data.createdDate is string && data.createdDate.size() == 10 && data.createdDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('visitDate' in data) || (data.visitDate is string && data.visitDate.size() == 10 && data.visitDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('cashBookDate' in data) || (data.cashBookDate is string && data.cashBookDate.size() == 10 && data.cashBookDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('isAdvancePayment' in data) || data.isAdvancePayment is bool)
+        && (!('advanceCollectedByEmail' in data) || (data.advanceCollectedByEmail is string && data.advanceCollectedByEmail.size() <= 160))
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64
+        && data.createdByEmail is string && data.createdByEmail.size() >= 5 && data.createdByEmail.size() <= 160
+        && isValidRole(data.createdByRole)
+        && data.status in ['paid', 'partial', 'due', 'returned', 'cancelled']
+        && data.notes is string && data.notes.size() <= 300
+        && data.isDeleted is bool;
+    }
+
+    function isValidPaymentEntry(data, parentInvoiceId) {
+      return data.keys().hasAll(['invoiceId', 'amountPaisa', 'method', 'splitBreakdown', 'collectedByEmail', 'collectedByRole', 'note', 'createdAtIso', 'createdAt'])
+        && data.keys().hasOnly(['invoiceId', 'amountPaisa', 'method', 'splitBreakdown', 'collectedByEmail', 'collectedByRole', 'note', 'createdAtIso', 'createdAt'])
+        && data.invoiceId == parentInvoiceId
+        && data.amountPaisa is int && data.amountPaisa > 0 && data.amountPaisa <= 10000000000
+        && data.method in ['cash', 'bkash', 'nagad', 'card']
+        && data.splitBreakdown is list && data.splitBreakdown.size() >= 1 && data.splitBreakdown.size() <= 8 && data.splitBreakdown[0] is map
+        && data.collectedByEmail is string && data.collectedByEmail.size() >= 5 && data.collectedByEmail.size() <= 160
+        && isValidRole(data.collectedByRole)
+        && data.note is string && data.note.size() <= 200
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    function isValidInvoiceReturn(data) {
+      return data.keys().hasAll(['invoiceId', 'invoiceNumber', 'returnedItems', 'refundDuePaisa', 'reason', 'processedByEmail', 'processedByRole', 'createdAtIso', 'createdAt'])
+        && data.keys().hasOnly(['invoiceId', 'invoiceNumber', 'returnedItems', 'refundDuePaisa', 'reason', 'processedByEmail', 'processedByRole', 'createdAtIso', 'createdAt'])
+        && isValidId(data.invoiceId)
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 3 && data.invoiceNumber.size() <= 40
+        && data.returnedItems is map
+        && data.refundDuePaisa is int && data.refundDuePaisa >= 0 && data.refundDuePaisa <= 10000000000
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 240
+        && data.processedByEmail is string && data.processedByEmail.size() >= 5 && data.processedByEmail.size() <= 160
+        && isValidRole(data.processedByRole)
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    function isValidLabReport(data) {
+      return data.keys().hasAll(['patientId', 'invoiceId', 'testName', 'status', 'createdDate', 'isDeleted'])
+        && data.keys().hasOnly([
+          'patientId', 'patientCode', 'patientName', 'patientPhone', 'invoiceId', 'invoiceNumber',
+          'testItemId', 'testName', 'status', 'kitsDeducted', 'deductionWarnings', 'resultSummary',
+          'createdDate', 'createdAtIso', 'isDeleted', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.patientId)
+        && (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 32))
+        && (!('patientName' in data) || (data.patientName is string && data.patientName.size() <= 120))
+        && (!('patientPhone' in data) || (data.patientPhone is string && data.patientPhone.size() <= 16))
+        && isValidId(data.invoiceId)
+        && (!('invoiceNumber' in data) || (data.invoiceNumber is string && data.invoiceNumber.size() <= 40))
+        && (!('testItemId' in data) || isValidId(data.testItemId))
+        && data.testName is string && data.testName.size() >= 1 && data.testName.size() <= 160
+        && data.status in ['pending', 'sample_collected', 'processing', 'ready', 'completed', 'approved']
+        && (!('kitsDeducted' in data) || data.kitsDeducted is bool)
+        && (!('deductionWarnings' in data) || (data.deductionWarnings is list && data.deductionWarnings.size() <= 20 && (data.deductionWarnings.size() == 0 || (data.deductionWarnings[0] is string && data.deductionWarnings[0].size() <= 160))))
+        && (!('resultSummary' in data) || (data.resultSummary is string && data.resultSummary.size() <= 400))
+        && data.createdDate is string && data.createdDate.size() >= 8 && data.createdDate.size() <= 16
+        && (!('createdAtIso' in data) || (data.createdAtIso is string && data.createdAtIso.size() <= 64))
+        && data.isDeleted is bool;
+    }
+
+    function isValidLabKit(data) {
+      return data.keys().hasAll(['name', 'unit', 'stock', 'minLevel', 'expiryDate', 'supplierName', 'supplierPhone', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'unit', 'stock', 'minLevel', 'expiryDate', 'supplierName', 'supplierPhone', 'isDeleted', 'createdAtIso', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24
+        && data.stock is number && data.stock >= 0 && data.stock <= 1000000
+        && data.minLevel is number && data.minLevel >= 0 && data.minLevel <= 1000000
+        && data.expiryDate is string && data.expiryDate.size() == 10 && data.expiryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.supplierName is string && data.supplierName.size() <= 120
+        && data.supplierPhone is string && data.supplierPhone.size() <= 20
+        && data.isDeleted is bool
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    function isValidKitMovement(data) {
+      return data.keys().hasAll(['kitId', 'kitName', 'type', 'qtyChange', 'stockAfter', 'shortfallQty', 'note', 'actorEmail', 'actorRole', 'createdAtIso', 'createdAt'])
+        && data.keys().hasOnly(['kitId', 'kitName', 'type', 'qtyChange', 'stockAfter', 'shortfallQty', 'refReportId', 'note', 'actorEmail', 'actorRole', 'createdAtIso', 'createdAt'])
+        && isValidId(data.kitId)
+        && data.kitName is string && data.kitName.size() >= 1 && data.kitName.size() <= 120
+        && data.type in ['in', 'out', 'test_deduct']
+        && data.qtyChange is number && data.qtyChange >= -1000000 && data.qtyChange <= 1000000
+        && data.stockAfter is number && data.stockAfter >= 0 && data.stockAfter <= 1000000
+        && data.shortfallQty is number && data.shortfallQty >= 0 && data.shortfallQty <= 1000000
+        && (!('refReportId' in data) || isValidId(data.refReportId))
+        && data.note is string && data.note.size() <= 200
+        && data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 160
+        && isValidRole(data.actorRole)
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    function isValidTemplateMap(mapData) {
+      return mapData is map
+        && mapData.keys().hasAll(['serial_confirm', 'visit_reminder', 'report_ready', 'due_reminder'])
+        && mapData.keys().hasOnly(['serial_confirm', 'visit_reminder', 'report_ready', 'due_reminder'])
+        && mapData.serial_confirm is string && mapData.serial_confirm.size() >= 1 && mapData.serial_confirm.size() <= 400
+        && mapData.visit_reminder is string && mapData.visit_reminder.size() >= 1 && mapData.visit_reminder.size() <= 400
+        && mapData.report_ready is string && mapData.report_ready.size() >= 1 && mapData.report_ready.size() <= 400
+        && mapData.due_reminder is string && mapData.due_reminder.size() >= 1 && mapData.due_reminder.size() <= 400;
+    }
+
+    function isValidMessageTemplateConfig(data) {
+      return data.keys().hasAll(['bn', 'en', 'updatedBy', 'updatedAtIso', 'updatedAt'])
+        && data.keys().hasOnly(['bn', 'en', 'updatedBy', 'updatedAtIso', 'updatedAt'])
+        && isValidTemplateMap(data.bn)
+        && isValidTemplateMap(data.en)
+        && data.updatedBy is string && data.updatedBy.size() >= 5 && data.updatedBy.size() <= 160
+        && data.updatedAtIso is string && data.updatedAtIso.size() >= 10 && data.updatedAtIso.size() <= 64;
+    }
+
+    function isValidMessageLog(data) {
+      return data.keys().hasAll(['channel', 'templateKey', 'patientName', 'phone', 'messagePreview', 'refType', 'refId', 'sentByEmail', 'sentByRole', 'createdAtIso', 'createdAt'])
+        && data.keys().hasOnly(['channel', 'templateKey', 'patientId', 'patientName', 'phone', 'messagePreview', 'refType', 'refId', 'sentByEmail', 'sentByRole', 'createdAtIso', 'createdAt'])
+        && data.channel in ['whatsapp', 'sms']
+        && data.templateKey in ['serial_confirm', 'visit_reminder', 'report_ready', 'due_reminder', 'reorder']
+        && (!('patientId' in data) || isValidId(data.patientId))
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 120
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24
+        && data.messagePreview is string && data.messagePreview.size() >= 1 && data.messagePreview.size() <= 500
+        && data.refType in ['patient', 'serial', 'report', 'due', 'reorder']
+        && data.refId is string && data.refId.size() >= 1 && data.refId.size() <= 128
+        && data.sentByEmail is string && data.sentByEmail.size() >= 5 && data.sentByEmail.size() <= 160
+        && isValidRole(data.sentByRole)
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 64;
+    }
+
+    // -----------------------------------------------------------------------
+    // Collection Rules
+    // -----------------------------------------------------------------------
+    match /staffAccess/{staffEmail} {
+      allow get: if isValidEmailId(staffEmail)
+        && isVerifiedUser()
+        && (isOwner() || userEmail() == staffEmail);
+      allow list: if isOwner();
+      allow create: if isVerifiedUser()
+        && isValidEmailId(staffEmail)
+        && isValidStaffAccess(incoming(), staffEmail)
+        && isOwner()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidEmailId(staffEmail)
+        && isValidStaffAccess(incoming(), staffEmail)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner()
+            && !(staffEmail == 'saykat.rayhan2@gmail.com' && (incoming().role != 'owner' || incoming().active != true)))
+          || (userEmail() == staffEmail
+            && existing().active == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'preferredTheme', 'updatedAt'])
+            && (!('uid' in incoming()) || incoming().uid == request.auth.uid)
+            && (!('preferredTheme' in incoming()) || isValidTheme(incoming().preferredTheme)))
+        );
+      allow delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'centerConfig' && isVerifiedUser();
+      allow list: if false;
+      allow create: if settingId == 'centerConfig'
+        && isOwner()
+        && isValidCenterSettings(incoming())
+        && incoming().updatedBy == userEmail()
+        && incoming().updatedAt == request.time;
+      allow update: if settingId == 'centerConfig'
+        && isOwner()
+        && isValidCenterSettings(incoming())
+        && incoming().updatedBy == userEmail()
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(logId)
+        && isActiveStaff()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().actorEmail == userEmail()
+        && incoming().actorRole == activeRole()
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /doctors/{doctorId} {
+      allow get: if isValidId(doctorId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().isDeleted == false;
+      allow create: if isValidId(doctorId)
+        && isOwner()
+        && isValidDoctor(incoming())
+        && incoming().isDeleted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(doctorId)
+        && isOwner()
+        && isValidDoctor(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /counters/{counterId} {
+      allow get: if isValidId(counterId) && hasAnyRole(['owner', 'reception', 'accounts']);
+      allow list: if false;
+      allow create: if isValidId(counterId)
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidCounter(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (counterId == 'patientSerial' && incoming().nextSequence == 1002)
+          || (counterId.matches('^serial_.*') && incoming().nextSequence == 2)
+          || (counterId.matches('^invoiceSerial_.*') && incoming().nextSequence == 2)
+        );
+      allow update: if isValidId(counterId)
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidCounter(incoming())
+        && incoming().prefix == existing().prefix
+        && incoming().nextSequence == existing().nextSequence + 1
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /patients/{patientId} {
+      allow get: if isValidId(patientId) && hasAnyRole(['owner', 'reception', 'lab', 'accounts', 'doctor']);
+      allow list: if hasAnyRole(['owner', 'reception', 'lab', 'accounts', 'doctor'])
+        && existing().isDeleted == false;
+      allow create: if isValidId(patientId)
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidPatient(incoming())
+        && incoming().isDeleted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(patientId)
+        && isValidPatient(incoming())
+        && incoming().patientCode == existing().patientCode
+        && incoming().createdAtIso == existing().createdAtIso
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          hasAnyRole(['owner', 'reception'])
+          || (hasAnyRole(['accounts'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalDuePaisa', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && hasAnyRole(['owner', 'reception', 'doctor']);
+      allow list: if hasAnyRole(['owner', 'reception', 'doctor'])
+        && existing().isDeleted == false;
+      allow create: if isValidId(appointmentId)
+        && hasAnyRole(['owner', 'reception'])
+        && isValidAppointment(incoming())
+        && incoming().isDeleted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/doctors/$(incoming().doctorId))
+        && get(/databases/$(database)/documents/doctors/$(incoming().doctorId)).data.isDeleted == false
+        && existsAfter(/databases/$(database)/documents/patients/$(incoming().patientId));
+      allow update: if isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().patientId == existing().patientId
+        && incoming().patientCode == existing().patientCode
+        && incoming().doctorId == existing().doctorId
+        && incoming().appointmentDate == existing().appointmentDate
+        && incoming().serialNumber == existing().serialNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          hasAnyRole(['owner', 'reception'])
+          || (hasAnyRole(['doctor'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'calledAtIso', 'updatedAt'])
+            && incoming().isDeleted == existing().isDeleted
+            && incoming().checkedIn == existing().checkedIn)
+        );
+      allow delete: if false;
+    }
+
+    match /catalogItems/{itemId} {
+      allow get: if isValidId(itemId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().isDeleted == false;
+      allow create: if isValidId(itemId)
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidCatalogItem(incoming())
+        && incoming().isDeleted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId)
+        && isValidCatalogItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          hasAnyRole(['owner', 'reception', 'accounts'])
+          || (hasAnyRole(['lab'])
+            && existing().isDeleted == false
+            && incoming().isDeleted == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['linkedKits', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /stockBatches/{batchId} {
+      allow get: if isValidId(batchId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().isDeleted == false;
+      allow create: if isValidId(batchId)
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidStockBatch(incoming())
+        && incoming().isDeleted == false
+        && incoming().qtyRemaining == incoming().qtyReceived
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/catalogItems/$(incoming().itemId));
+      allow update: if isValidId(batchId)
+        && isValidStockBatch(incoming())
+        && incoming().itemId == existing().itemId
+        && incoming().batchNumber == existing().batchNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (hasAnyRole(['reception', 'accounts'])
+            && existing().isDeleted == false
+            && incoming().isDeleted == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['qtyRemaining', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && hasAnyRole(['owner', 'reception', 'accounts']);
+      allow list: if hasAnyRole(['owner', 'reception', 'accounts'])
+        && existing().isDeleted == false;
+      allow create: if isValidId(invoiceId)
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidInvoice(incoming())
+        && incoming().isDeleted == false
+        && incoming().createdByEmail == userEmail()
+        && incoming().createdByRole == activeRole()
+        && (!('isAdvancePayment' in incoming()) || incoming().isAdvancePayment == false || isOwner())
+        && (!('visitDate' in incoming()) || incoming().visitDate <= incoming().createdDate || incoming().paidPaisa == 0 || isOwner())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(invoiceId)
+        && isValidInvoice(incoming())
+        && incoming().invoiceNumber == existing().invoiceNumber
+        && incoming().patientId == existing().patientId
+        && incoming().createdDate == existing().createdDate
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (hasAnyRole(['reception', 'accounts'])
+            && existing().isDeleted == false
+            && incoming().isDeleted == false
+            && (
+              (incoming().diff(existing()).affectedKeys().hasOnly(['paidPaisa', 'duePaisa', 'paidAmount', 'dueAmount', 'paymentMethods', 'status', 'updatedAt'])
+                && incoming().grandTotalPaisa == existing().grandTotalPaisa
+                && incoming().paidPaisa > existing().paidPaisa)
+              || (incoming().diff(existing()).affectedKeys().hasOnly(['items', 'subtotalPaisa', 'lineDiscountTotalPaisa', 'invoiceDiscountPaisa', 'totalDiscountPaisa', 'vatPaisa', 'grandTotalPaisa', 'paidPaisa', 'duePaisa', 'changePaisa', 'totalAmount', 'paidAmount', 'dueAmount', 'status', 'updatedAt'])
+                && incoming().grandTotalPaisa <= existing().grandTotalPaisa)
+            ))
+        );
+      allow delete: if false;
+
+      match /payments/{paymentId} {
+        allow get: if isValidId(invoiceId) && isValidId(paymentId) && hasAnyRole(['owner', 'reception', 'accounts']);
+        allow list: if isValidId(invoiceId) && hasAnyRole(['owner', 'reception', 'accounts']);
+        allow create: if isValidId(invoiceId)
+          && isValidId(paymentId)
+          && hasAnyRole(['owner', 'reception', 'accounts'])
+          && isValidPaymentEntry(incoming(), invoiceId)
+          && incoming().collectedByEmail == userEmail()
+          && incoming().collectedByRole == activeRole()
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/invoices/$(invoiceId));
+        allow update, delete: if false;
+      }
+    }
+
+    match /invoiceReturns/{returnId} {
+      allow get: if isValidId(returnId) && hasAnyRole(['owner', 'reception', 'accounts']);
+      allow list: if hasAnyRole(['owner', 'reception', 'accounts']);
+      allow create: if isValidId(returnId)
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidInvoiceReturn(incoming())
+        && incoming().processedByEmail == userEmail()
+        && incoming().processedByRole == activeRole()
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /labReports/{reportId} {
+      allow get: if isValidId(reportId) && hasAnyRole(['owner', 'lab', 'doctor', 'reception']);
+      allow list: if hasAnyRole(['owner', 'lab', 'doctor', 'reception'])
+        && existing().isDeleted == false;
+      allow create: if isValidId(reportId)
+        && hasAnyRole(['owner', 'reception', 'accounts', 'lab'])
+        && isValidLabReport(incoming())
+        && incoming().isDeleted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId)
+        && isValidLabReport(incoming())
+        && incoming().patientId == existing().patientId
+        && incoming().invoiceId == existing().invoiceId
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (hasAnyRole(['lab'])
+            && existing().isDeleted == false
+            && incoming().isDeleted == false
+            && existing().status != 'approved'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'kitsDeducted', 'deductionWarnings', 'resultSummary', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /labKits/{kitId} {
+      allow get: if isValidId(kitId) && isActiveStaff();
+      allow list: if isActiveStaff() && existing().isDeleted == false;
+      allow create: if isValidId(kitId)
+        && hasAnyRole(['owner', 'lab'])
+        && isValidLabKit(incoming())
+        && incoming().isDeleted == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(kitId)
+        && isValidLabKit(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (hasAnyRole(['lab'])
+            && existing().isDeleted == false
+            && incoming().isDeleted == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'unit', 'stock', 'minLevel', 'expiryDate', 'supplierName', 'supplierPhone', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /kitMovements/{moveId} {
+      allow get: if isValidId(moveId) && hasAnyRole(['owner', 'lab']);
+      allow list: if hasAnyRole(['owner', 'lab']);
+      allow create: if isValidId(moveId)
+        && hasAnyRole(['owner', 'lab'])
+        && isValidKitMovement(incoming())
+        && incoming().actorEmail == userEmail()
+        && incoming().actorRole == activeRole()
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /messageTemplates/{configId} {
+      allow get: if configId == 'defaultConfig' && isActiveStaff();
+      allow list: if false;
+      allow create: if configId == 'defaultConfig'
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidMessageTemplateConfig(incoming())
+        && incoming().updatedBy == userEmail()
+        && incoming().updatedAt == request.time;
+      allow update: if configId == 'defaultConfig'
+        && hasAnyRole(['owner', 'reception', 'accounts'])
+        && isValidMessageTemplateConfig(incoming())
+        && incoming().updatedBy == userEmail()
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /messageLogs/{logId} {
+      allow get: if isValidId(logId) && hasAnyRole(['owner', 'reception', 'accounts', 'lab', 'doctor']);
+      allow list: if hasAnyRole(['owner', 'reception', 'accounts', 'lab', 'doctor']);
+      allow create: if isValidId(logId)
+        && isActiveStaff()
+        && isValidMessageLog(incoming())
+        && incoming().sentByEmail == userEmail()
+        && incoming().sentByRole == activeRole()
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

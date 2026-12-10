@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix ফার্মেসি দ্রুত বিলিং ও পিওএস",
+  "description": "ফার্মেসির জন্য দ্রুত পাইকারি ও খুচরা বিলিং, হোলসেল ডিসকাউন্ট, হাফ-A4 (A5) প্রিন্ট, বকেয়া খাতা ও এসএমএস সিস্টেম",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

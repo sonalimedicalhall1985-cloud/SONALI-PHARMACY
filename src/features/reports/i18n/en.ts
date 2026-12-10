@@ -1,0 +1,27 @@
+import type { ReportsLocaleKey } from './bn';
+
+export const reportsEn: Record<ReportsLocaleKey, string> = {
+  reportsTitle: 'Lab Reports',
+  reportsSubtitle: 'Processing auto-deducts linked lab kits',
+  filterAll: 'All',
+  filterPending: 'Pending',
+  filterProcessing: 'Processing',
+  filterReady: 'Ready',
+  filterApproved: 'Approved',
+  searchPlaceholder: 'Search patient, code, bill, or test...',
+  reportsEmpty: 'No lab reports found.',
+  startProcessingBtn: 'Start Processing',
+  markReadyBtn: 'Mark Ready',
+  approveBtn: 'Approve',
+  unlockBtn: 'Unlock',
+  resultPlaceholder: 'Enter report findings / summary...',
+  kitDeductedTag: 'Kits deducted',
+  kitWarningPrefix: 'Low/empty kit warning (processing continued):',
+  status_pending: 'Pending',
+  status_sample_collected: 'Sample Collected',
+  status_processing: 'Processing',
+  status_ready: 'Ready',
+  status_completed: 'Completed',
+  status_approved: 'Approved',
+  updatingLabel: 'Updating...',
+} as const;

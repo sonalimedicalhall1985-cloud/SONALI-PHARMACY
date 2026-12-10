@@ -1,0 +1,397 @@
+{
+  "entities": {
+    "StaffAccess": {
+      "title": "StaffAccess",
+      "description": "Authorized staff role assignment keyed by normalized lowercase Google email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "reception", "lab", "accounts", "doctor"] },
+        "active": { "type": "boolean" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "preferredTheme": {
+          "type": "string",
+          "enum": ["medical-teal", "clean-white-green", "royal-blue", "warm-sand-emerald", "midnight-gold"]
+        },
+        "assignedBy": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "active", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "CenterSettings": {
+      "title": "CenterSettings",
+      "description": "Diagnostic center configuration settings.",
+      "type": "object",
+      "properties": {
+        "centerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "helplinePhone": { "type": "string", "maxLength": 30 },
+        "lowStockThreshold": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["centerName", "address", "helplinePhone", "lowStockThreshold", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and operational audit log entry.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "login",
+            "role_assign",
+            "role_toggle",
+            "settings_update",
+            "patient_edit",
+            "bill_create",
+            "bill_cancel",
+            "bill_return",
+            "due_collect",
+            "fee_change",
+            "soft_delete",
+            "report_unlock",
+            "visit_type_override",
+            "advance_payment",
+            "kit_stock_in",
+            "kit_stock_out",
+            "kit_test_deduct",
+            "report_status",
+            "message_send"
+          ]
+        },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["owner", "reception", "lab", "accounts", "doctor"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "clientTimestampIso": { "type": "string", "minLength": 10, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "actorUid", "actorEmail", "actorRole", "targetId", "details", "clientTimestampIso", "createdAt"]
+    },
+    "Doctor": {
+      "title": "Doctor",
+      "description": "Doctor consultation fee, chamber room, weekly schedule, and holidays.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bmdcNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "speciality": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fee": { "type": "number" },
+        "newPatientFee": { "type": "number" },
+        "oldPatientFee": { "type": "number" },
+        "chamberTime": { "type": "string", "maxLength": 80 },
+        "chamberRoom": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "weeklySchedule": { "type": "object" },
+        "holidays": { "type": "array" },
+        "isDeleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "bmdcNumber", "speciality", "fee", "chamberRoom", "weeklySchedule", "holidays", "isDeleted", "createdAt", "updatedAt"]
+    },
+    "PatientCounter": {
+      "title": "PatientCounter",
+      "description": "Atomic sequence counter for patient IDs, doctor serials, and invoice numbers.",
+      "type": "object",
+      "properties": {
+        "nextSequence": { "type": "number" },
+        "prefix": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nextSequence", "prefix", "updatedAt"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Registered diagnostic center patient record with optional due balance in paisa.",
+      "type": "object",
+      "properties": {
+        "patientCode": { "type": "string", "maxLength": 32, "pattern": "^SDC-[0-9]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^01[3-9][0-9]{8}$" },
+        "age": { "type": "number" },
+        "gender": { "type": "string", "enum": ["male", "female", "other"] },
+        "address": { "type": "string", "maxLength": 240 },
+        "symptoms": { "type": "string", "maxLength": 400 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "totalDuePaisa": { "type": "number" },
+        "isDeleted": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientCode", "name", "phone", "age", "gender", "address", "symptoms", "notes", "isDeleted", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Patient serial and doctor appointment queue record.",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 32 },
+        "patientName": { "type": "string", "maxLength": 120 },
+        "patientPhone": { "type": "string", "maxLength": 11 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 120 },
+        "doctorSpeciality": { "type": "string", "maxLength": 120 },
+        "chamberRoom": { "type": "string", "maxLength": 40 },
+        "chamberTime": { "type": "string", "maxLength": 80 },
+        "consultationFee": { "type": "number" },
+        "patientVisitType": { "type": "string", "enum": ["new", "old"] },
+        "detectedVisitType": { "type": "string", "enum": ["new", "old"] },
+        "appointmentDate": { "type": "string", "maxLength": 10 },
+        "serialNumber": { "type": "number" },
+        "checkedIn": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["booked", "checked_in", "called", "skipped", "done", "cancelled"] },
+        "calledAtIso": { "type": "string", "maxLength": 64 },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "isDeleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "patientCode", "patientName", "patientPhone", "doctorId", "doctorName", "chamberRoom", "consultationFee", "appointmentDate", "serialNumber", "checkedIn", "status", "isDeleted", "createdAt", "updatedAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Billable retail product, wholesale item, or diagnostic lab test.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "genericName": { "type": "string", "maxLength": 120 },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["retail_product", "wholesale_product", "diagnostic_test"] },
+        "retailPricePaisa": { "type": "number" },
+        "wholesalePricePaisa": { "type": "number" },
+        "trackStock": { "type": "boolean" },
+        "defaultVatPercent": { "type": "number" },
+        "linkedKits": { "type": "array" },
+        "isDeleted": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "genericName", "barcode", "category", "retailPricePaisa", "wholesalePricePaisa", "trackStock", "defaultVatPercent", "isDeleted", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "StockBatch": {
+      "title": "StockBatch",
+      "description": "FEFO inventory batch linked to a catalog item.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "expiryDate": { "type": "string", "maxLength": 10 },
+        "qtyReceived": { "type": "number" },
+        "qtyRemaining": { "type": "number" },
+        "isDeleted": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "batchNumber", "expiryDate", "qtyReceived", "qtyRemaining", "isDeleted", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Single-source POS and diagnostic billing invoice with integer paisa totals.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "mode": { "type": "string", "enum": ["retail", "wholesale", "diagnostic"] },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 32 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 16 },
+        "items": { "type": "array" },
+        "subtotalPaisa": { "type": "number" },
+        "lineDiscountTotalPaisa": { "type": "number" },
+        "invoiceDiscountPaisa": { "type": "number" },
+        "totalDiscountPaisa": { "type": "number" },
+        "vatPercent": { "type": "number" },
+        "vatPaisa": { "type": "number" },
+        "grandTotalPaisa": { "type": "number" },
+        "paidPaisa": { "type": "number" },
+        "duePaisa": { "type": "number" },
+        "changePaisa": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "paymentMethods": { "type": "array" },
+        "splitPayments": { "type": "array" },
+        "createdDate": { "type": "string", "maxLength": 10 },
+        "visitDate": { "type": "string", "maxLength": 10 },
+        "cashBookDate": { "type": "string", "maxLength": 10 },
+        "isAdvancePayment": { "type": "boolean" },
+        "advanceCollectedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdByRole": { "type": "string", "enum": ["owner", "reception", "lab", "accounts", "doctor"] },
+        "status": { "type": "string", "enum": ["paid", "partial", "due", "returned", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "isDeleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "invoiceNumber", "mode", "patientId", "patientCode", "customerName", "customerPhone",
+        "items", "subtotalPaisa", "lineDiscountTotalPaisa", "invoiceDiscountPaisa", "totalDiscountPaisa",
+        "vatPercent", "vatPaisa", "grandTotalPaisa", "paidPaisa", "duePaisa", "changePaisa",
+        "totalAmount", "paidAmount", "dueAmount", "paymentMethods", "splitPayments",
+        "createdDate", "createdAtIso", "createdByEmail", "createdByRole", "status", "notes", "isDeleted",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PaymentEntry": {
+      "title": "PaymentEntry",
+      "description": "Immutable due-collection or initial payment entry under an invoice.",
+      "type": "object",
+      "properties": {
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "amountPaisa": { "type": "number" },
+        "method": { "type": "string", "enum": ["cash", "bkash", "nagad", "card"] },
+        "splitBreakdown": { "type": "array" },
+        "collectedByEmail": { "type": "string", "maxLength": 160 },
+        "collectedByRole": { "type": "string", "enum": ["owner", "reception", "lab", "accounts", "doctor"] },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceId", "amountPaisa", "method", "splitBreakdown", "collectedByEmail", "collectedByRole", "note", "createdAtIso", "createdAt"]
+    },
+    "InvoiceReturn": {
+      "title": "InvoiceReturn",
+      "description": "Immutable record of partial or full item returns and batch restock.",
+      "type": "object",
+      "properties": {
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "returnedItems": { "type": "object" },
+        "refundDuePaisa": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 240 },
+        "processedByEmail": { "type": "string", "maxLength": 160 },
+        "processedByRole": { "type": "string", "enum": ["owner", "reception", "lab", "accounts", "doctor"] },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceId", "invoiceNumber", "returnedItems", "refundDuePaisa", "reason", "processedByEmail", "processedByRole", "createdAtIso", "createdAt"]
+    },
+    "LabReport": {
+      "title": "LabReport",
+      "description": "Laboratory investigation, test processing, and report approval record.",
+      "type": "object",
+      "properties": {
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 32 },
+        "patientName": { "type": "string", "maxLength": 120 },
+        "patientPhone": { "type": "string", "maxLength": 16 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "testItemId": { "type": "string", "maxLength": 128 },
+        "testName": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "sample_collected", "processing", "ready", "completed", "approved"] },
+        "kitsDeducted": { "type": "boolean" },
+        "deductionWarnings": { "type": "array" },
+        "resultSummary": { "type": "string", "maxLength": 400 },
+        "createdDate": { "type": "string", "maxLength": 16 },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "isDeleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patientId", "invoiceId", "testName", "status", "createdDate", "isDeleted"]
+    },
+    "LabKit": {
+      "title": "LabKit",
+      "description": "Diagnostic reagent kit or lab consumable with expiry and supplier contact.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "stock": { "type": "number" },
+        "minLevel": { "type": "number" },
+        "expiryDate": { "type": "string", "maxLength": 10 },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "supplierPhone": { "type": "string", "maxLength": 20 },
+        "isDeleted": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "unit", "stock", "minLevel", "expiryDate", "supplierName", "supplierPhone", "isDeleted", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "KitMovement": {
+      "title": "KitMovement",
+      "description": "Immutable stock-in, stock-out, or test-deduction movement entry for a lab kit.",
+      "type": "object",
+      "properties": {
+        "kitId": { "type": "string", "maxLength": 128 },
+        "kitName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["in", "out", "test_deduct"] },
+        "qtyChange": { "type": "number" },
+        "stockAfter": { "type": "number" },
+        "shortfallQty": { "type": "number" },
+        "refReportId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 200 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "enum": ["owner", "reception", "lab", "accounts", "doctor"] },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kitId", "kitName", "type", "qtyChange", "stockAfter", "shortfallQty", "note", "actorEmail", "actorRole", "createdAtIso", "createdAt"]
+    },
+    "MessageTemplateConfig": {
+      "title": "MessageTemplateConfig",
+      "description": "Customizable bn and en templates for patient WhatsApp and SMS reminders.",
+      "type": "object",
+      "properties": {
+        "bn": { "type": "object" },
+        "en": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAtIso": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bn", "en", "updatedBy", "updatedAtIso", "updatedAt"]
+    },
+    "MessageLog": {
+      "title": "MessageLog",
+      "description": "Immutable log of staff-initiated WhatsApp and SMS sends.",
+      "type": "object",
+      "properties": {
+        "channel": { "type": "string", "enum": ["whatsapp", "sms"] },
+        "templateKey": { "type": "string", "enum": ["serial_confirm", "visit_reminder", "report_ready", "due_reminder", "reorder"] },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "messagePreview": { "type": "string", "maxLength": 500 },
+        "refType": { "type": "string", "enum": ["patient", "serial", "report", "due", "reorder"] },
+        "refId": { "type": "string", "maxLength": 128 },
+        "sentByEmail": { "type": "string", "maxLength": 160 },
+        "sentByRole": { "type": "string", "enum": ["owner", "reception", "lab", "accounts", "doctor"] },
+        "createdAtIso": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channel", "templateKey", "patientName", "phone", "messagePreview", "refType", "refId", "sentByEmail", "sentByRole", "createdAtIso", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/staffAccess/{staffEmail}": { "schema": { "$ref": "#/entities/StaffAccess" }, "description": "Staff roles keyed by email." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/CenterSettings" }, "description": "Center settings." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable security audit log." },
+    "/doctors/{doctorId}": { "schema": { "$ref": "#/entities/Doctor" }, "description": "Doctors and schedules." },
+    "/counters/{counterId}": { "schema": { "$ref": "#/entities/PatientCounter" }, "description": "Atomic sequence counters." },
+    "/patients/{patientId}": { "schema": { "$ref": "#/entities/Patient" }, "description": "Registered patients." },
+    "/appointments/{appointmentId}": { "schema": { "$ref": "#/entities/Appointment" }, "description": "Patient serials." },
+    "/catalogItems/{itemId}": { "schema": { "$ref": "#/entities/CatalogItem" }, "description": "Products and diagnostic tests." },
+    "/stockBatches/{batchId}": { "schema": { "$ref": "#/entities/StockBatch" }, "description": "FEFO stock batches." },
+    "/invoices/{invoiceId}": { "schema": { "$ref": "#/entities/Invoice" }, "description": "Invoices and POS receipts." },
+    "/invoices/{invoiceId}/payments/{paymentId}": { "schema": { "$ref": "#/entities/PaymentEntry" }, "description": "Payment ledger." },
+    "/invoiceReturns/{returnId}": { "schema": { "$ref": "#/entities/InvoiceReturn" }, "description": "Item returns." },
+    "/labReports/{reportId}": { "schema": { "$ref": "#/entities/LabReport" }, "description": "Lab reports." },
+    "/labKits/{kitId}": { "schema": { "$ref": "#/entities/LabKit" }, "description": "Lab kits and reagent inventory." },
+    "/kitMovements/{moveId}": { "schema": { "$ref": "#/entities/KitMovement" }, "description": "Immutable lab kit stock movements." },
+    "/messageTemplates/{configId}": { "schema": { "$ref": "#/entities/MessageTemplateConfig" }, "description": "Editable WhatsApp and SMS templates." },
+    "/messageLogs/{logId}": { "schema": { "$ref": "#/entities/MessageLog" }, "description": "Immutable patient and supplier message send logs." }
+  }
+}

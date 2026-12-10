@@ -1,0 +1,27 @@
+export const reportsBn = {
+  reportsTitle: 'ল্যাব রিপোর্ট',
+  reportsSubtitle: 'প্রসেসিং এ দিলে লিঙ্কড কিট স্বয়ংক্রিয়ভাবে বিয়োগ হবে',
+  filterAll: 'সব',
+  filterPending: 'বাকি',
+  filterProcessing: 'প্রসেসিং',
+  filterReady: 'প্রস্তুত',
+  filterApproved: 'অনুমোদিত',
+  searchPlaceholder: 'রোগী, কোড, বিল বা টেস্ট খুঁজুন...',
+  reportsEmpty: 'কোনো ল্যাব রিপোর্ট পাওয়া যায়নি।',
+  startProcessingBtn: 'প্রসেসিং শুরু',
+  markReadyBtn: 'রিপোর্ট প্রস্তুত',
+  approveBtn: 'অনুমোদন',
+  unlockBtn: 'আনলক',
+  resultPlaceholder: 'রিপোর্ট ফলাফল / মন্তব্য লিখুন...',
+  kitDeductedTag: 'কিট বিয়োগ সম্পন্ন',
+  kitWarningPrefix: 'সতর্কতা (স্টক কম/শূন্য, তবুও প্রসেসিং চালু আছে):',
+  status_pending: 'অপেক্ষমাণ',
+  status_sample_collected: 'স্যাম্পল সংগ্রহ',
+  status_processing: 'প্রসেসিং',
+  status_ready: 'প্রস্তুত',
+  status_completed: 'সম্পন্ন',
+  status_approved: 'অনুমোদিত',
+  updatingLabel: 'হালনাগাদ হচ্ছে...',
+} as const;
+
+export type ReportsLocaleKey = keyof typeof reportsBn;
